@@ -18,19 +18,22 @@ class OptimizationSetup:
         for bm in game_config.bet_modes:
             wincaps[bm.get_name()] = bm.get_wincap()
 
-        self.game_config.opt_params = {
-            "base": {
+        self.game_config.opt_params = {}
+        # Double Chance (ante) = same game, free spins twice as often.
+        spin_split = {"base": (200, 0.317, 0.647), "ante": (100, 0.50, 0.464)}
+        for spin_mode_name, (fs_hr, fs_rtp, bg_rtp) in spin_split.items():
+            self.game_config.opt_params[spin_mode_name] = {
                 "conditions": {
                     "wincap": ConstructConditions(
-                        rtp=0.001, av_win=wincaps["base"], search_conditions=wincaps["base"]
+                        rtp=0.001, av_win=wincaps[spin_mode_name], search_conditions=wincaps[spin_mode_name]
                     ).return_dict(),
                     "0": ConstructConditions(rtp=0, av_win=0, search_conditions=0).return_dict(),
                     # CLAUDE.md section 4: base RTP split ~65-70% basegame /
                     # ~30-35% freegame. 0.647/0.317 (of total 0.965) -> ~67/33.
                     "freegame": ConstructConditions(
-                        rtp=0.317, hr=200, search_conditions={"symbol": "scatter"}
+                        rtp=fs_rtp, hr=fs_hr, search_conditions={"symbol": "scatter"}
                     ).return_dict(),
-                    "basegame": ConstructConditions(hr=3.5, rtp=0.647).return_dict(),
+                    "basegame": ConstructConditions(hr=3.5, rtp=bg_rtp).return_dict(),
                 },
                 "scaling": ConstructScaling(
                     [
@@ -45,7 +48,7 @@ class OptimizationSetup:
                         {
                             "criteria": "freegame",
                             "scale_factor": 1.2,
-                            "win_range": (1500, 2400),
+                            "win_range": (3000, 4900),
                             "probability": 1.0,
                         },
                     ]
@@ -66,8 +69,7 @@ class OptimizationSetup:
                     bias_ranges=[(2.0, 3.0)],
                     bias_weights=[0.5],
                 ).return_dict(),
-            },
-        }
+            }
 
         # Single buy-bonus mode (55x), originally one block per Azure Anvil tier, all three starting from the same shape/values as
         # the original single "bonus" mode's block (same 0.001/0.964 RTP
@@ -77,7 +79,7 @@ class OptimizationSetup:
         # (e.g. the 15-spin tier may want its win-range buckets shifted
         # higher than the 10-spin tier's, since more spins -> higher typical
         # win -- not assumed here, let the optimizer/analysis surface it).
-        for bonus_mode_name in ("bonus",):
+        for bonus_mode_name in ("bonus", "super"):
             self.game_config.opt_params[bonus_mode_name] = {
                 "conditions": {
                     "wincap": ConstructConditions(
@@ -116,7 +118,7 @@ class OptimizationSetup:
                         {
                             "criteria": "freegame",
                             "scale_factor": 1.2,
-                            "win_range": (1500, 2400),
+                            "win_range": (3000, 4900),
                             "probability": 1.0,
                         },
                     ]

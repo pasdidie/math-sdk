@@ -1,4 +1,5 @@
 from game_override import GameStateOverride
+from src.events.events import reveal_event
 
 
 class GameState(GameStateOverride):
@@ -10,8 +11,10 @@ class GameState(GameStateOverride):
         while self.repeat:
             self.reset_book()
             self.draw_board()
+            # Base game random feature: the pie gag (never on a trigger board,
+            # scatters are never splattered).
+            self.apply_pie_gag()
 
-            # Evaluate wins, update wallet, transmit events
             self.evaluate_lines_board()
 
             self.win_manager.update_gametype_wins(self.gametype)
@@ -24,9 +27,17 @@ class GameState(GameStateOverride):
 
     def run_freespin(self):
         self.reset_fs_spin()
-        while self.fs < self.tot_fs:
+        self.sticky_wilds = []
+        sticky = self.sticky_mode()
+        while self.fs < self.tot_fs and not self.wincap_triggered:
             self.update_freespin()
-            self.draw_board()
+            if sticky:
+                self.draw_board(emit_event=False)
+                self.overlay_sticky_wilds()
+                reveal_event(self)
+                self.lock_new_wilds()
+            else:
+                self.draw_board()
 
             self.evaluate_lines_board()
 
@@ -34,5 +45,6 @@ class GameState(GameStateOverride):
                 self.update_fs_retrigger_amt()
 
             self.win_manager.update_gametype_wins(self.gametype)
+            self.evaluate_wincap()
 
         self.end_freespin()

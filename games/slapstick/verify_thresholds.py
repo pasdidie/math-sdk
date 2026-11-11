@@ -48,7 +48,9 @@ def load_lookup_table(mode: str) -> list[tuple[int, int]]:
 
 MODE_COST = {
     "base": 1.0,
+    "ante": 1.25,
     "bonus": 55.0,
+    "super": 145.0,
 }  # kept in sync manually with game_config.py bet_modes
 
 
@@ -77,7 +79,7 @@ def compute_stats(rows: list[tuple[int, int]], cost: float) -> dict:
 
 
 def main() -> int:
-    modes = ["base", "bonus"]
+    modes = list(MODE_COST)
     stats_by_mode = {}
     violations: list[str] = []
 

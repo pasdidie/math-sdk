@@ -1,4 +1,4 @@
-"""Generate 3-reel strips for slapstick (BR0 base, FR0 freegame, FRWCAP wincap).
+"""Generate 3-reel strips for slapstick (BR0 base, FR0 freegame, FR1 sticky freegame, FRWCAP wincap).
 
 Symbols are placed with short stacks of low/high symbols to lift the multi-line
 hit rate on a 3x3 board, and scatters are spaced so at most one is visible per
@@ -20,6 +20,8 @@ STRIPS = {
     # name: (per-symbol counts per reel, stack sizes, seed)
     "BR0": ({"H1": 4, "H2": 6, "H3": 8, "L1": 10, "L2": 13, "L3": 16, "W": 4, "S": 4}, {"L": 3, "H": 2}, 11),
     "FR0": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 6, "S": 3}, {"L": 3, "H": 2}, 23),
+    # Premiere (sticky Wilds): fewer Wilds per strip, they pile up instead.
+    "FR1": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 2, "S": 3}, {"L": 3, "H": 2}, 29),
     "FRWCAP": ({"H1": 4, "H2": 4, "H3": 4, "L1": 4, "L2": 4, "L3": 4, "W": 24, "S": 0}, {"L": 1, "H": 1}, 37),
 }
 
