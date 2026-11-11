@@ -30,7 +30,7 @@ BASE_HIT_RATE_MIN = 1 / 20
 SIM_COUNT_MIN = 100_000
 SIM_COUNT_MAX = 1_000_000
 
-WINCAP_MULTIPLIER = 2500.0  # config.wincap, kept in sync manually with game_config.py
+WINCAP_MULTIPLIER = 5000.0  # config.wincap (math v2), kept in sync manually with game_config.py
 
 
 def load_lookup_table(mode: str) -> list[tuple[int, int]]:
