@@ -22,6 +22,7 @@ if __name__ == "__main__":
         "ante": int(1e6),
         "bonus": int(1e6),
         "super": int(1e6),
+        "reels": int(1e6),
     }
 
     run_conditions = {

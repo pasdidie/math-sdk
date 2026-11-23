@@ -34,3 +34,53 @@ def sticky_wilds_event(gamestate, new_wilds: list) -> None:
         "totalSticky": len(gamestate.sticky_wilds),
     }
     gamestate.book.add_event(event)
+
+
+HOLD_START = "holdStart"
+HOLD_RESPIN = "holdRespin"
+HOLD_END = "holdEnd"
+
+
+def _coins(gamestate, coins: list) -> list:
+    return [
+        {"reel": c["reel"], "row": _client_row(gamestate, c["row"]), "value": c["value"], "kind": c["kind"]}
+        for c in coins
+    ]
+
+
+def hold_start_event(gamestate, coins: list, respins: int) -> None:
+    """Silver Reels (hold & win buy mode): the film canisters that open the
+    feature lock on the 3x3 screen. value = multiple of the bet; the x2 canister
+    (kind "double") also pays its value and doubles the total at the end."""
+    gamestate.book.add_event(
+        {"index": len(gamestate.book.events), "type": HOLD_START, "coins": _coins(gamestate, coins), "respins": respins}
+    )
+
+
+def hold_respin_event(gamestate, new_coins: list, respins_left: int) -> None:
+    """One respin: the canisters that just landed (may be empty) and the
+    respins left after it (back to 3 when something landed)."""
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": HOLD_RESPIN,
+            "newCoins": _coins(gamestate, new_coins),
+            "respinsLeft": respins_left,
+        }
+    )
+
+
+def hold_end_event(gamestate, coin_total: float, full_house: float, doubled: bool, total: float) -> None:
+    """Collect: canister sum, full house bonus, x2, total (all x100 like the
+    SDK amounts, capped at the wincap)."""
+    cap = gamestate.config.wincap
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": HOLD_END,
+            "coinTotal": int(round(min(coin_total, cap) * 100)),
+            "fullHouse": int(round(full_house * 100)),
+            "doubled": doubled,
+            "amount": int(round(min(total, cap) * 100)),
+        }
+    )

@@ -10,6 +10,12 @@ class GameState(GameStateOverride):
         self.repeat = True
         while self.repeat:
             self.reset_book()
+            if self.hold_mode():
+                # Silver Reels buy: the hold & win feature is the whole round
+                self.run_hold()
+                self.evaluate_finalwin()
+                self.check_repeat()
+                continue
             self.draw_board()
             # Base game random feature: the pie gag (never on a trigger board,
             # scatters are never splattered).

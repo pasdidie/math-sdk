@@ -1,7 +1,8 @@
 import random
 
 from game_executables import GameExecutables
-from game_events import pie_gag_event, sticky_wilds_event
+from game_events import pie_gag_event, sticky_wilds_event, hold_start_event, hold_respin_event, hold_end_event
+from src.events.events import set_win_event, set_total_event
 from src.calculations.statistics import get_random_outcome
 
 
@@ -82,3 +83,63 @@ class GameStateOverride(GameExecutables):
             if win_criteria is None and self.final_win == 0:
                 self.repeat = True
                 return
+
+    # ---- Silver Reels (hold & win buy mode) ---------------------------------
+    HOLD_RESPINS = 3
+
+    def hold_mode(self) -> bool:
+        return self.get_current_distribution_conditions().get("hold", None) is not None
+
+    def run_hold(self) -> None:
+        """Film canisters lock on the 3x3 screen; 3 respins, back to 3 each
+        time one lands. Each canister pays its value x bet; a rare x2 canister
+        doubles the total; filling all 9 cells adds the full house bonus."""
+        cfg = self.get_current_distribution_conditions()["hold"]
+        self.gametype = self.config.freegame_type
+        self.win_manager.reset_spin_win()
+        cells = [(r, w) for r in range(self.config.num_reels) for w in range(self.config.num_rows[r])]
+        taken = {}
+
+        def new_coin(cell):
+            if random.random() < cfg["double_p"] and not any(c["kind"] == "double" for c in taken.values()):
+                return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "double"}
+            return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "coin"}
+
+        start_n = get_random_outcome(cfg["start"])
+        start = []
+        for cell in random.sample(cells, start_n):
+            c = new_coin(cell)
+            taken[cell] = c
+            start.append(c)
+        start.sort(key=lambda c: (c["reel"], c["row"]))
+        respins = self.HOLD_RESPINS
+        hold_start_event(self, start, respins)
+
+        while respins > 0 and len(taken) < len(cells):
+            landed = []
+            for cell in cells:
+                if cell not in taken and random.random() < cfg["land_p"]:
+                    c = new_coin(cell)
+                    taken[cell] = c
+                    landed.append(c)
+            respins = self.HOLD_RESPINS if landed else respins - 1
+            if len(taken) == len(cells):
+                respins = 0
+            hold_respin_event(self, landed, respins)
+
+        coin_total = float(sum(c["value"] for c in taken.values()))
+        full_house = float(cfg["full_house"]) if len(taken) == len(cells) else 0.0
+        doubled = any(c["kind"] == "double" for c in taken.values())
+        total = (coin_total + full_house) * (2 if doubled else 1)
+        self.record({"kind": len(taken), "symbol": "hold", "gametype": self.gametype})
+        if full_house:
+            self.record({"kind": 9, "symbol": "fullhouse", "gametype": self.gametype})
+        hold_end_event(self, coin_total, full_house, doubled, total)
+        self.win_manager.update_spinwin(total)
+        self.win_manager.update_gametype_wins(self.gametype)
+        # setWin before the wincap check: a capped round still gets its win
+        # presentation (set_win_event is skipped once wincap_triggered is set)
+        set_win_event(self)
+        self.evaluate_wincap()
+        set_total_event(self)
+        self.gametype = self.config.basegame_type

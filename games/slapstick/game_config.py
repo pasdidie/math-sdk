@@ -114,10 +114,10 @@ class GameConfig(Config):
         }
 
         W = self.wincap
-        mode_maxwins = {"base": W, "ante": W, "bonus": W, "super": W}
+        mode_maxwins = {"base": W, "ante": W, "bonus": W, "super": W, "reels": W}
         # Buy costs are re-derived from the average feature value once the
         # optimized run exists (docs/PAR_SHEET.md).
-        costs = {"base": 1.0, "ante": 1.25, "bonus": 55.0, "super": 145.0}
+        costs = {"base": 1.0, "ante": 1.25, "bonus": 55.0, "super": 145.0, "reels": 62.0}
 
         def spin_mode(name, fs_quota):
             return BetMode(
@@ -156,9 +156,45 @@ class GameConfig(Config):
                 ],
             )
 
+        # Silver Reels (hold & win buy, v3): canister values are bet multiples.
+        HOLD_VALUES = {1: 300, 2: 260, 3: 180, 5: 130, 10: 70, 25: 30, 50: 12, 100: 4, 250: 1}
+        HOLD_CAP_VALUES = {250: 1}
+
+        def hold_cond(force_wincap=False):
+            return {
+                "reel_weights": {self.basegame_type: {"BR0": 1}, self.freegame_type: {"FR0": 1}},
+                "mult_values": {self.basegame_type: {1: 1}, self.freegame_type: FS_MULTS},
+                "pie_gag": {0: 1},
+                "hold": {
+                    "start": {3: 55, 4: 30, 5: 15} if not force_wincap else {5: 1},
+                    "values": HOLD_CAP_VALUES if force_wincap else HOLD_VALUES,
+                    "land_p": 0.85 if force_wincap else 0.11,
+                    "double_p": 0.3 if force_wincap else 0.025,
+                    "full_house": 250,
+                },
+                "force_wincap": force_wincap,
+                "force_freegame": False,
+            }
+
+        def hold_mode(name):
+            return BetMode(
+                name=name,
+                cost=costs[name],
+                rtp=self.rtp,
+                max_win=mode_maxwins[name],
+                auto_close_disabled=False,
+                is_feature=False,
+                is_buybonus=True,
+                distributions=[
+                    Distribution(criteria="wincap", quota=0.001, win_criteria=W, conditions=hold_cond(force_wincap=True)),
+                    Distribution(criteria="hold", quota=0.999, conditions=hold_cond()),
+                ],
+            )
+
         self.bet_modes = [
             spin_mode("base", 0.1),
             spin_mode("ante", 0.2),
             buy_mode("bonus", sticky=False),
             buy_mode("super", sticky=True),
+            hold_mode("reels"),
         ]
