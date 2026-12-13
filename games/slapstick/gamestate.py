@@ -22,6 +22,9 @@ class GameState(GameStateOverride):
             self.apply_pie_gag()
 
             self.evaluate_lines_board()
+            if self.check_collect_condition():
+                # v5: the projector collects the 1-3 canisters on the board
+                self.run_canister_collect()
 
             self.win_manager.update_gametype_wins(self.gametype)
             if self.check_fs_condition():
@@ -37,16 +40,20 @@ class GameState(GameStateOverride):
     def run_freespin(self):
         self.reset_fs_spin()
         self.sticky_wilds = []
-        sticky = self.sticky_mode()
-        encore = self.encore_mode()
+        self.upgraded = False
         self.global_multiplier = 1
         while self.fs < self.tot_fs and not self.wincap_triggered:
             self.update_freespin()
+            # re-read every spin: a Matinee retrigger upgrades to the Premiere
+            sticky = self.sticky_mode()
+            encore = self.encore_mode()
             if sticky:
                 self.draw_board(emit_event=False)
                 self.overlay_sticky_wilds()
                 reveal_event(self)
-                self.lock_new_wilds()
+                new_wilds = self.lock_new_wilds()
+                if encore:
+                    self.update_encore(len(new_wilds))
             else:
                 self.draw_board()
                 if encore:
@@ -56,6 +63,8 @@ class GameState(GameStateOverride):
 
             if self.check_fs_condition():
                 self.update_fs_retrigger_amt()
+                if encore and not self.upgraded:
+                    self.upgrade_to_premiere()
 
             self.win_manager.update_gametype_wins(self.gametype)
             self.evaluate_wincap()

@@ -36,9 +36,10 @@ class GameConfig(Config):
             (3, "H1"): 20,
             (3, "H2"): 10,
             (3, "H3"): 5,
-            (3, "L1"): 2,
-            (3, "L2"): 1,
-            (3, "L3"): 0.5,
+            # v5: low pays 3/2/1 (was 2/1/0.5): no line win under the bet.
+            (3, "L1"): 3,
+            (3, "L2"): 2,
+            (3, "L3"): 1,
         }
 
         # 5 fixed lines: top, middle, bottom, two diagonals.
@@ -56,10 +57,12 @@ class GameConfig(Config):
         self.special_symbols = {"wild": ["W"], "scatter": ["S"], "multiplier": ["W"], "prize": ["C"]}
         self.hold_trigger = 4
 
-        # 3 scatters (one per reel max, strips are spaced) -> 8 free spins,
-        # retrigger +4 during free spins.
+        # 3 scatters (one per reel max, strips are spaced) -> 10 free spins
+        # (v5, was 8), retrigger +4 during free spins. A retrigger inside the
+        # Matinee also upgrades it to the Premiere (sticky Wilds) for the rest
+        # of the feature.
         self.freespin_triggers = {
-            self.basegame_type: {3: 8},
+            self.basegame_type: {3: 10},
             self.freegame_type: {3: 4},
         }
         self.anticipation_triggers = {
@@ -89,12 +92,18 @@ class GameConfig(Config):
         # the natural trigger and the buy.
         HOLD_VALUES = {1: 300, 2: 260, 3: 180, 5: 130, 10: 70, 25: 30, 50: 12, 100: 4, 250: 1}
         HOLD_CAP_VALUES = {250: 1}
+        # v5: canister collect (a projector scatter lands with 1-3 canisters):
+        # collect boards draw their canister values from lighter tables (no 1x
+        # canister, so a collect always pays at least 2x).
+        COLLECT_SMALL_VALUES = {2: 260, 3: 180, 5: 60}
+        COLLECT_VALUES = {2: 260, 3: 180, 5: 130, 10: 50, 25: 15, 50: 4, 100: 1}
 
-        def fs_cond(sticky=False, force_wincap=False):
+        def fs_cond(sticky=False, force_wincap=False, encore=None):
+            encore = (not sticky) if encore is None else encore
             fs_reels = {"FR1": 1} if sticky else {"FR0": 1}
             if force_wincap:
                 fs_reels = dict(fs_reels, WCAP=5 if not sticky else 2)
-            return {
+            cond = {
                 "reel_weights": {self.basegame_type: {"BR0": 1}, self.freegame_type: fs_reels},
                 "scatter_triggers": {3: 1},
                 "pie_gag": BASE_PIE,
@@ -106,10 +115,16 @@ class GameConfig(Config):
                 },
                 "coin_values": HOLD_VALUES,
                 "sticky_wilds": sticky,
-                "encore": not sticky,
+                "encore": encore,
                 "force_wincap": force_wincap,
                 "force_freegame": True,
             }
+            if encore and not sticky:
+                # v5: conditions used once a Matinee retrigger upgraded the
+                # feature to the Premiere (FR1 strip, sticky x2/x3/x5 Wilds,
+                # the Encore multiplier carries on).
+                cond["upgrade"] = fs_cond(sticky=True, force_wincap=force_wincap, encore=True)
+            return cond
 
         basegame_condition = {
             "reel_weights": {self.basegame_type: {"BR0": 1}},
@@ -119,6 +134,10 @@ class GameConfig(Config):
             "force_wincap": False,
             "force_freegame": False,
         }
+        # v5: line wins are split by size so the optimizer can set how often
+        # the base pays exactly 1x / 2x / 3x (win_criteria) and 4x+ ("basegame",
+        # min_win), instead of collapsing onto exact-bet wins.
+        big_line_condition = dict(basegame_condition, min_win=4.0)
         zerowin_condition = {
             "reel_weights": {self.basegame_type: {"BR0": 1}},
             "pie_gag": LOSS_PIE,
@@ -141,14 +160,34 @@ class GameConfig(Config):
             "force_freegame": False,
         }
 
+        # v5: canister collect in base / Double Chance. The board shows 1-2
+        # projector scatters and 1-3 canisters; the projector collects them
+        # (pays their sum). Other base boards never show that combination.
+        # Two criteria so the optimizer can set the small (2-5x) and the big
+        # (6x+) collects separately (force record key "size").
+        collect_condition = {
+            "reel_weights": {self.basegame_type: {"BR0": 1}},
+            "pie_gag": BASE_PIE,
+            "mult_values": {self.basegame_type: {1: 1}},
+            "coin_values": COLLECT_SMALL_VALUES,
+            "force_collect": True,
+            "max_win": 5.0,
+            "force_wincap": False,
+            "force_freegame": False,
+        }
+        collect_big_condition = dict(collect_condition, coin_values=COLLECT_VALUES, min_win=6.0, max_win=None)
+
         W = self.wincap
         mode_maxwins = {"base": W, "ante": W, "bonus": W, "super": W, "reels": W}
         # Buy costs are re-derived from the average feature value once the
         # optimized run exists (docs/PAR_SHEET.md).
         # v4: Matinee 55x -> 80x (Encore multiplier raised its average value).
-        costs = {"base": 1.0, "ante": 1.25, "bonus": 80.0, "super": 145.0, "reels": 62.0}
+        # v5: Matinee 10 spins + Premiere upgrade on a retrigger, leaner FR0
+        # (4 Wilds, low symbols heavier): raw value ~78x, cost stays 80x.
+        # Low pays 3/2/1 raised the sticky-Wild Premiere (~171x raw): 145x -> 175x.
+        costs = {"base": 1.0, "ante": 1.25, "bonus": 80.0, "super": 175.0, "reels": 62.0}
 
-        def spin_mode(name, fs_quota, hold_quota):
+        def spin_mode(name, fs_quota, hold_quota, collect_quota=0.06):
             return BetMode(
                 name=name,
                 cost=costs[name],
@@ -161,8 +200,13 @@ class GameConfig(Config):
                     Distribution(criteria="wincap", quota=0.001, win_criteria=W, conditions=fs_cond(force_wincap=True)),
                     Distribution(criteria="freegame", quota=fs_quota, conditions=fs_cond()),
                     Distribution(criteria="hold", quota=hold_quota, conditions=hold_board_condition),
-                    Distribution(criteria="0", quota=0.4, win_criteria=0.0, conditions=zerowin_condition),
-                    Distribution(criteria="basegame", quota=0.5, conditions=basegame_condition),
+                    Distribution(criteria="collect", quota=collect_quota, conditions=collect_condition),
+                    Distribution(criteria="collectbig", quota=0.04, conditions=collect_big_condition),
+                    Distribution(criteria="0", quota=0.3, win_criteria=0.0, conditions=zerowin_condition),
+                    Distribution(criteria="line1", quota=0.05, win_criteria=1.0, conditions=basegame_condition),
+                    Distribution(criteria="line2", quota=0.05, win_criteria=2.0, conditions=basegame_condition),
+                    Distribution(criteria="line3", quota=0.05, win_criteria=3.0, conditions=basegame_condition),
+                    Distribution(criteria="basegame", quota=0.25, conditions=big_line_condition),
                 ],
             )
 

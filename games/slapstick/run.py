@@ -57,7 +57,13 @@ if __name__ == "__main__":
 
     if run_conditions["run_analysis"]:
         custom_keys = [{"symbol": "scatter"}]
-        create_stat_sheet(gamestate, custom_keys=custom_keys)
+        try:
+            create_stat_sheet(gamestate, custom_keys=custom_keys)
+        except KeyError as exc:
+            # v5: the exact-win line fences (line1/2/3, av_win + search, like
+            # wincap) carry no "hr", which the SDK stat sheet requires. The
+            # PAR sheet comes from tools/par_sheet.py instead.
+            print(f"stat sheet skipped ({exc!r}); use tools/par_sheet.py")
 
     if run_conditions["run_format_checks"]:
         execute_all_tests(config)

@@ -3,6 +3,11 @@
 v4: BR0 carries single film canisters (C, cash coins with a value, pay nothing
 on lines); 4+ on the 3x3 base board start Silver Reels. Other strips unchanged
 (same seeds, same draws).
+v5: line pays L1/L2/L3 = 3/2/1 (no line win under the bet). FR0 (Matinee):
+4 scatters per reel (a retrigger, which upgrades the Matinee to the Premiere,
+lands in ~1 Matinee out of 18), 4 Wilds (each feeds the Encore multiplier) and
+mostly low symbols. FR1 (Premiere, also used after the upgrade): mostly low
+symbols, since the doubled low pays times sticky multipliers had inflated it.
 
 Symbols are placed with short stacks of low/high symbols to lift the multi-line
 hit rate on a 3x3 board, and scatters are spaced so at most one is visible per
@@ -18,14 +23,14 @@ from pathlib import Path
 REELS_DIR = Path(__file__).resolve().parents[1] / "reels"
 ROWS = 3
 LINES = [[0, 0, 0], [1, 1, 1], [2, 2, 2], [0, 1, 2], [2, 1, 0]]
-PAY = {"W": 50, "H1": 20, "H2": 10, "H3": 5, "L1": 2, "L2": 1, "L3": 0.5}
+PAY = {"W": 50, "H1": 20, "H2": 10, "H3": 5, "L1": 3, "L2": 2, "L3": 1}
 
 STRIPS = {
     # name: (per-symbol counts per reel, stack sizes, seed)
     "BR0": ({"H1": 4, "H2": 6, "H3": 8, "L1": 10, "L2": 13, "L3": 16, "W": 4, "S": 4, "C": 6}, {"L": 3, "H": 2}, 11),
-    "FR0": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 6, "S": 3}, {"L": 3, "H": 2}, 23),
+    "FR0": ({"H1": 3, "H2": 4, "H3": 5, "L1": 8, "L2": 12, "L3": 28, "W": 4, "S": 4}, {"L": 3, "H": 2}, 23),
     # Premiere (sticky Wilds): fewer Wilds per strip, they pile up instead.
-    "FR1": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 2, "S": 3}, {"L": 3, "H": 2}, 29),
+    "FR1": ({"H1": 2, "H2": 3, "H3": 4, "L1": 6, "L2": 10, "L3": 36, "W": 2, "S": 3}, {"L": 3, "H": 2}, 29),
     "FRWCAP": ({"H1": 4, "H2": 4, "H3": 4, "L1": 4, "L2": 4, "L3": 4, "W": 24, "S": 0}, {"L": 1, "H": 1}, 37),
 }
 

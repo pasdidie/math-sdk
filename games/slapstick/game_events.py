@@ -1,4 +1,4 @@
-"""SLAPSTICK-specific book events (v2-v4).
+"""SLAPSTICK-specific book events (v2-v5).
 
 v4 additions (no new event types):
 - reveal boards (base / Double Chance / free spins trigger boards) may show
@@ -93,5 +93,44 @@ def hold_end_event(gamestate, coin_total: float, full_house: float, doubled: boo
             "fullHouse": int(round(full_house * 100)),
             "doubled": doubled,
             "amount": int(round(min(total, cap) * 100)),
+        }
+    )
+
+
+# ---- v5 ---------------------------------------------------------------------
+CANISTER_COLLECT = "canisterCollect"
+PREMIERE_UPGRADE = "premiereUpgrade"
+
+
+def canister_collect_event(gamestate, scatters: list, coins: list, amount: float) -> None:
+    """Base / Double Chance: 1-2 projector scatters landed next to 1-3 film
+    canisters (no feature triggered); the projector collects the canisters.
+    Sent after the reveal's line win events (winInfo/setWin/setTotalWin), then
+    followed by setWin (lines + collect) and setTotalWin. amount x100."""
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": CANISTER_COLLECT,
+            "scatters": [{"reel": p["reel"], "row": _client_row(gamestate, p["row"])} for p in scatters],
+            "coins": [
+                {"reel": c["reel"], "row": _client_row(gamestate, c["row"]), "value": c["value"]} for c in coins
+            ],
+            "amount": int(round(amount * 100)),
+        }
+    )
+
+
+def premiere_upgrade_event(gamestate) -> None:
+    """Matinee retrigger (3 scatters during the free spins): after the SDK
+    freeSpinTrigger (+4), the rest of the feature becomes the Premiere: Wilds
+    landing from the next spin stick with x2/x3/x5, the Encore multiplier
+    (globalMult) carries on and still grows +1 per newly landed Wild.
+    spinsLeft = remaining + added spins."""
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": PREMIERE_UPGRADE,
+            "spinsLeft": gamestate.tot_fs - gamestate.fs,
+            "globalMult": int(gamestate.global_multiplier),
         }
     )
