@@ -26,6 +26,9 @@ class GameState(GameStateOverride):
             self.win_manager.update_gametype_wins(self.gametype)
             if self.check_fs_condition():
                 self.run_freespin_from_base()
+            elif self.check_hold_condition():
+                # v4: natural Silver Reels, the board's canisters are held
+                self.run_hold(start_coins=self.board_coins())
 
             self.evaluate_finalwin()
             self.check_repeat()
@@ -35,6 +38,8 @@ class GameState(GameStateOverride):
         self.reset_fs_spin()
         self.sticky_wilds = []
         sticky = self.sticky_mode()
+        encore = self.encore_mode()
+        self.global_multiplier = 1
         while self.fs < self.tot_fs and not self.wincap_triggered:
             self.update_freespin()
             if sticky:
@@ -44,6 +49,8 @@ class GameState(GameStateOverride):
                 self.lock_new_wilds()
             else:
                 self.draw_board()
+                if encore:
+                    self.update_encore()
 
             self.evaluate_lines_board()
 

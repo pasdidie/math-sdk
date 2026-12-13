@@ -4,7 +4,12 @@ from collections import defaultdict
 from pathlib import Path
 
 LT = Path(__file__).resolve().parents[1] / "library" / "lookup_tables"
-for mode, cost in (("base", 1.0), ("bonus", 55.0)):
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from game_config import GameConfig  # noqa: E402
+
+for bm in GameConfig().bet_modes:
+    mode, cost = bm.get_name(), bm.get_cost()
     crit = {}
     with open(LT / f"lookUpTableSegmented_{mode}.csv") as f:
         for row in csv.reader(f):
@@ -17,4 +22,4 @@ for mode, cost in (("base", 1.0), ("bonus", 55.0)):
             a[0] += 1; a[1] += win; a[2] += win > 0; a[3] = max(a[3], win)
     print(f"== {mode} (cost {cost})")
     for c, (n, tot, hits, mx) in sorted(agg.items()):
-        print(f"  {c:9s} n={n:6d} avg={tot/n:9.3f}x  hit={hits/n:6.3f}  max={mx:.1f}x")
+        print(f"  {c:9s} n={n:6d} avg={tot/n:9.3f}x  hit={hits/n:6.3f}  max={mx:.1f}x  (avg/cost {tot/n/cost:.3f})")

@@ -30,7 +30,7 @@ BASE_HIT_RATE_MIN = 1 / 20
 SIM_COUNT_MIN = 100_000
 SIM_COUNT_MAX = 1_000_000
 
-WINCAP_MULTIPLIER = 5000.0  # config.wincap (math v2), kept in sync manually with game_config.py
+WINCAP_MULTIPLIER = 5000.0  # config.wincap (math v2+), checked against game_config.py below
 
 
 def load_lookup_table(mode: str) -> list[tuple[int, int]]:
@@ -46,12 +46,10 @@ def load_lookup_table(mode: str) -> list[tuple[int, int]]:
     return rows
 
 
-MODE_COST = {
-    "base": 1.0,
-    "ante": 1.25,
-    "bonus": 55.0,
-    "super": 145.0,
-}  # kept in sync manually with game_config.py bet_modes
+sys.path.insert(0, str(GAME_DIR))
+from game_config import GameConfig  # noqa: E402
+
+MODE_COST = {bm.get_name(): bm.get_cost() for bm in GameConfig().bet_modes}  # all 5 modes, from the config
 
 
 def compute_stats(rows: list[tuple[int, int]], cost: float) -> dict:
@@ -79,6 +77,7 @@ def compute_stats(rows: list[tuple[int, int]], cost: float) -> dict:
 
 
 def main() -> int:
+    assert GameConfig().wincap == WINCAP_MULTIPLIER, "update WINCAP_MULTIPLIER"
     modes = list(MODE_COST)
     stats_by_mode = {}
     violations: list[str] = []

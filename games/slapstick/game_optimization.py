@@ -19,9 +19,16 @@ class OptimizationSetup:
             wincaps[bm.get_name()] = bm.get_wincap()
 
         self.game_config.opt_params = {}
-        # Double Chance (ante) = same game, free spins twice as often.
-        spin_split = {"base": (200, 0.317, 0.647), "ante": (100, 0.50, 0.464)}
-        for spin_mode_name, (fs_hr, fs_rtp, bg_rtp) in spin_split.items():
+        # v4 split (fractions of the mode cost; avg win = hr * rtp * cost):
+        # free spins (Matinee with Encore) ~56x, natural Silver Reels ~24x,
+        # line wins the rest. Double Chance (ante) = free spins twice as often,
+        # Silver Reels unchanged.
+        #           fs_hr fs_rtp hold_hr hold_rtp bg_hr bg_rtp
+        spin_split = {
+            "base": (200, 0.280, 120, 0.200, 3.6, 0.484),
+            "ante": (100, 0.448, 120, 0.160, 3.6, 0.356),
+        }
+        for spin_mode_name, (fs_hr, fs_rtp, hold_hr, hold_rtp, bg_hr, bg_rtp) in spin_split.items():
             self.game_config.opt_params[spin_mode_name] = {
                 "conditions": {
                     "wincap": ConstructConditions(
@@ -33,7 +40,10 @@ class OptimizationSetup:
                     "freegame": ConstructConditions(
                         rtp=fs_rtp, hr=fs_hr, search_conditions={"symbol": "scatter"}
                     ).return_dict(),
-                    "basegame": ConstructConditions(hr=3.5, rtp=bg_rtp).return_dict(),
+                    "hold": ConstructConditions(
+                        rtp=hold_rtp, hr=hold_hr, search_conditions={"symbol": "hold"}
+                    ).return_dict(),
+                    "basegame": ConstructConditions(hr=bg_hr, rtp=bg_rtp).return_dict(),
                 },
                 "scaling": ConstructScaling(
                     [

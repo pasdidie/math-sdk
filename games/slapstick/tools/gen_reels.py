@@ -1,5 +1,9 @@
 """Generate 3-reel strips for slapstick (BR0 base, FR0 freegame, FR1 sticky freegame, FRWCAP wincap).
 
+v4: BR0 carries single film canisters (C, cash coins with a value, pay nothing
+on lines); 4+ on the 3x3 base board start Silver Reels. Other strips unchanged
+(same seeds, same draws).
+
 Symbols are placed with short stacks of low/high symbols to lift the multi-line
 hit rate on a 3x3 board, and scatters are spaced so at most one is visible per
 reel. Deterministic (fixed seed) so strips are reproducible.
@@ -18,7 +22,7 @@ PAY = {"W": 50, "H1": 20, "H2": 10, "H3": 5, "L1": 2, "L2": 1, "L3": 0.5}
 
 STRIPS = {
     # name: (per-symbol counts per reel, stack sizes, seed)
-    "BR0": ({"H1": 4, "H2": 6, "H3": 8, "L1": 10, "L2": 13, "L3": 16, "W": 4, "S": 4}, {"L": 3, "H": 2}, 11),
+    "BR0": ({"H1": 4, "H2": 6, "H3": 8, "L1": 10, "L2": 13, "L3": 16, "W": 4, "S": 4, "C": 6}, {"L": 3, "H": 2}, 11),
     "FR0": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 6, "S": 3}, {"L": 3, "H": 2}, 23),
     # Premiere (sticky Wilds): fewer Wilds per strip, they pile up instead.
     "FR1": ({"H1": 6, "H2": 8, "H3": 9, "L1": 11, "L2": 12, "L3": 13, "W": 2, "S": 3}, {"L": 3, "H": 2}, 29),
@@ -31,7 +35,7 @@ def build_reel(counts, stacks, rng):
     for sym, n in counts.items():
         if sym == "S":
             continue
-        size = 1 if sym == "W" else stacks[sym[0]]
+        size = 1 if sym in ("W", "C") else stacks[sym[0]]
         while n > 0:
             take = min(size, n)
             blocks.append([sym] * take)
@@ -62,7 +66,7 @@ def write(name, reels):
 
 
 def line_win(syms):
-    if "S" in syms:
+    if "S" in syms or "C" in syms:
         return 0
     base = next((s for s in syms if s != "W"), "W")
     if all(s in (base, "W") for s in syms):
@@ -71,7 +75,7 @@ def line_win(syms):
 
 
 def monte_carlo(reels, n, rng):
-    hits = trig = 0
+    hits = trig = coins = 0
     total = 0.0
     for _ in range(n):
         board = []
@@ -82,7 +86,8 @@ def monte_carlo(reels, n, rng):
         total += win
         hits += win > 0
         trig += all("S" in col for col in board)
-    return total / n, hits / n, trig / n
+        coins += sum(col.count("C") for col in board) >= 4
+    return total / n, hits / n, trig / n, coins / n
 
 
 if __name__ == "__main__":
@@ -94,5 +99,6 @@ if __name__ == "__main__":
         n = int(sys.argv[sys.argv.index("--mc") + 1])
         rng = random.Random(1)
         for name in ("BR0", "FR0"):
-            rtp, hr, tr = monte_carlo(all_reels[name], n, rng)
-            print(f"{name}: raw line RTP {rtp:.3f}  hit rate {hr:.3f}  3S {tr:.5f} (1/{1/tr if tr else 0:.0f})")
+            rtp, hr, tr, co = monte_carlo(all_reels[name], n, rng)
+            print(f"{name}: raw line RTP {rtp:.3f}  hit rate {hr:.3f}  3S {tr:.5f} (1/{1/tr if tr else 0:.0f})"
+                  f"  4+C 1/{1/co if co else 0:.0f}")

@@ -2,7 +2,7 @@ import random
 
 from game_executables import GameExecutables
 from game_events import pie_gag_event, sticky_wilds_event, hold_start_event, hold_respin_event, hold_end_event
-from src.events.events import set_win_event, set_total_event
+from src.events.events import set_win_event, set_total_event, reveal_event, update_global_mult_event
 from src.calculations.statistics import get_random_outcome
 
 
@@ -16,7 +16,63 @@ class GameStateOverride(GameExecutables):
     def assign_special_sym_function(self):
         self.special_symbol_functions = {
             "W": [self.assign_mult_property],
+            "C": [self.assign_prize_value],
         }
+
+    def assign_prize_value(self, symbol) -> None:
+        """Film canister (base reels): a cash value in bet multiples."""
+        symbol.assign_attribute({"prize": get_random_outcome(self.get_current_distribution_conditions()["coin_values"])})
+
+    # ---- Board drawing (v4: canisters) ---------------------------------------
+    def draw_board(self, emit_event: bool = True, trigger_symbol: str = "scatter") -> None:
+        """Base boards: a natural Silver Reels board (force_hold) is drawn until
+        it shows 4+ canisters and no free spins trigger; every other base board
+        (losses, line wins, free spins triggers) is redrawn while it shows 4+
+        canisters, so the two features never share a board."""
+        if self.gametype != self.config.basegame_type:
+            return super().draw_board(emit_event, trigger_symbol)
+        trig = min(self.config.freespin_triggers[self.gametype].keys())
+        if self.get_current_distribution_conditions().get("force_hold", False):
+            while True:
+                self.create_board_reelstrips()
+                if (
+                    self.count_special_symbols("prize") >= self.config.hold_trigger
+                    and self.count_special_symbols("scatter") < trig
+                ):
+                    break
+        else:
+            while True:
+                super().draw_board(emit_event=False, trigger_symbol=trigger_symbol)
+                if self.count_special_symbols("prize") < self.config.hold_trigger:
+                    break
+        if emit_event:
+            reveal_event(self)
+
+    def check_hold_condition(self) -> bool:
+        return (
+            self.gametype == self.config.basegame_type
+            and self.count_special_symbols("prize") >= self.config.hold_trigger
+            and not self.repeat
+        )
+
+    def board_coins(self) -> list:
+        """Canisters on the current board, in reel then row order."""
+        return [
+            {"reel": p["reel"], "row": p["row"], "value": self.board[p["reel"]][p["row"]].get_attribute("prize"), "kind": "coin"}
+            for p in sorted(self.special_syms_on_board["prize"], key=lambda p: (p["reel"], p["row"]))
+        ]
+
+    # ---- Encore multiplier (Matinee free spins, v4) --------------------------
+    def encore_mode(self) -> bool:
+        return self.get_current_distribution_conditions().get("encore", False)
+
+    def update_encore(self) -> None:
+        """Every Wild on the board adds +1 to the Encore multiplier, which then
+        applies to every win of this spin and the rest of the feature."""
+        n_wilds = len(self.special_syms_on_board["wild"])
+        if n_wilds:
+            self.global_multiplier += n_wilds
+            update_global_mult_event(self)
 
     def assign_mult_property(self, symbol) -> dict:
         """Assign multiplier value to Wild symbol in freegame."""
@@ -37,7 +93,7 @@ class GameStateOverride(GameExecutables):
             {"reel": reel, "row": row}
             for reel in range(self.config.num_reels)
             for row in range(self.config.num_rows[reel])
-            if self.board[reel][row].name not in ("S", "W")
+            if self.board[reel][row].name not in ("S", "W", "C")
         ]
         if not candidates:
             return
@@ -88,13 +144,17 @@ class GameStateOverride(GameExecutables):
     HOLD_RESPINS = 3
 
     def hold_mode(self) -> bool:
-        return self.get_current_distribution_conditions().get("hold", None) is not None
+        """Silver Reels bought: the hold & win feature is the whole round."""
+        return self.get_current_distribution_conditions().get("hold_buy", False)
 
-    def run_hold(self) -> None:
+    def run_hold(self, start_coins: list = None) -> None:
         """Film canisters lock on the 3x3 screen; 3 respins, back to 3 each
         time one lands. Each canister pays its value x bet; a rare x2 canister
-        doubles the total; filling all 9 cells adds the full house bonus."""
+        doubles the total; filling all 9 cells adds the full house bonus.
+        start_coins: the canisters of a natural base trigger (v4); None for
+        the buy (random 3-5 starting canisters)."""
         cfg = self.get_current_distribution_conditions()["hold"]
+        cap_left = self.config.wincap - self.win_manager.running_bet_win
         self.gametype = self.config.freegame_type
         self.win_manager.reset_spin_win()
         cells = [(r, w) for r in range(self.config.num_reels) for w in range(self.config.num_rows[r])]
@@ -105,12 +165,17 @@ class GameStateOverride(GameExecutables):
                 return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "double"}
             return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "coin"}
 
-        start_n = get_random_outcome(cfg["start"])
         start = []
-        for cell in random.sample(cells, start_n):
-            c = new_coin(cell)
-            taken[cell] = c
-            start.append(c)
+        if start_coins is not None:
+            for c in start_coins:
+                taken[(c["reel"], c["row"])] = c
+                start.append(c)
+        else:
+            start_n = get_random_outcome(cfg["start"])
+            for cell in random.sample(cells, start_n):
+                c = new_coin(cell)
+                taken[cell] = c
+                start.append(c)
         start.sort(key=lambda c: (c["reel"], c["row"]))
         respins = self.HOLD_RESPINS
         hold_start_event(self, start, respins)
@@ -130,7 +195,7 @@ class GameStateOverride(GameExecutables):
         coin_total = float(sum(c["value"] for c in taken.values()))
         full_house = float(cfg["full_house"]) if len(taken) == len(cells) else 0.0
         doubled = any(c["kind"] == "double" for c in taken.values())
-        total = (coin_total + full_house) * (2 if doubled else 1)
+        total = min((coin_total + full_house) * (2 if doubled else 1), cap_left)
         self.record({"kind": len(taken), "symbol": "hold", "gametype": self.gametype})
         if full_house:
             self.record({"kind": 9, "symbol": "fullhouse", "gametype": self.gametype})

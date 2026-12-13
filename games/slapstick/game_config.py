@@ -51,7 +51,10 @@ class GameConfig(Config):
         }
 
         self.include_padding = True
-        self.special_symbols = {"wild": ["W"], "scatter": ["S"], "multiplier": ["W"]}
+        # v4: C = film canister (cash coin, value in bet multiples, base reels
+        # only). Pays nothing on lines; 4+ on the base board start Silver Reels.
+        self.special_symbols = {"wild": ["W"], "scatter": ["S"], "multiplier": ["W"], "prize": ["C"]}
+        self.hold_trigger = 4
 
         # 3 scatters (one per reel max, strips are spaced) -> 8 free spins,
         # retrigger +4 during free spins.
@@ -78,8 +81,14 @@ class GameConfig(Config):
         # two buy features (Matinee = classic free spins, Premiere = sticky Wilds).
         BASE_PIE = {0: 880, 1: 70, 2: 35, 3: 15}
         LOSS_PIE = {0: 940, 1: 50, 2: 10}
-        FS_MULTS = {2: 60, 3: 30, 5: 10}
+        # v4: Matinee Wilds carry no multiplier; each Wild that lands adds +1
+        # to the Encore multiplier (applied to every win of the feature).
+        FS_MULTS = {1: 1}
         STICKY_MULTS = {2: 80, 3: 17, 5: 3}
+        # Silver Reels canister values (bet multiples), shared by the base reels,
+        # the natural trigger and the buy.
+        HOLD_VALUES = {1: 300, 2: 260, 3: 180, 5: 130, 10: 70, 25: 30, 50: 12, 100: 4, 250: 1}
+        HOLD_CAP_VALUES = {250: 1}
 
         def fs_cond(sticky=False, force_wincap=False):
             fs_reels = {"FR1": 1} if sticky else {"FR0": 1}
@@ -91,9 +100,13 @@ class GameConfig(Config):
                 "pie_gag": BASE_PIE,
                 "mult_values": {
                     self.basegame_type: {1: 1},
-                    self.freegame_type: ({3: 20, 5: 80} if force_wincap else (STICKY_MULTS if sticky else FS_MULTS)),
+                    self.freegame_type: (
+                        ({3: 20, 5: 80} if force_wincap else STICKY_MULTS) if sticky else FS_MULTS
+                    ),
                 },
+                "coin_values": HOLD_VALUES,
                 "sticky_wilds": sticky,
+                "encore": not sticky,
                 "force_wincap": force_wincap,
                 "force_freegame": True,
             }
@@ -102,6 +115,7 @@ class GameConfig(Config):
             "reel_weights": {self.basegame_type: {"BR0": 1}},
             "pie_gag": BASE_PIE,
             "mult_values": {self.basegame_type: {1: 1}},
+            "coin_values": HOLD_VALUES,
             "force_wincap": False,
             "force_freegame": False,
         }
@@ -109,6 +123,20 @@ class GameConfig(Config):
             "reel_weights": {self.basegame_type: {"BR0": 1}},
             "pie_gag": LOSS_PIE,
             "mult_values": {self.basegame_type: {1: 1}, self.freegame_type: FS_MULTS},
+            "coin_values": HOLD_VALUES,
+            "force_wincap": False,
+            "force_freegame": False,
+        }
+        # v4: natural Silver Reels in base / Double Chance. The board is drawn
+        # until it shows 4+ canisters (and no free spins trigger); those
+        # canisters are held and the respins play out with the base odds.
+        hold_board_condition = {
+            "reel_weights": {self.basegame_type: {"BR0": 1}},
+            "pie_gag": BASE_PIE,
+            "mult_values": {self.basegame_type: {1: 1}},
+            "coin_values": HOLD_VALUES,
+            "hold": {"values": HOLD_VALUES, "land_p": 0.06, "double_p": 0.025, "full_house": 250},
+            "force_hold": True,
             "force_wincap": False,
             "force_freegame": False,
         }
@@ -117,9 +145,10 @@ class GameConfig(Config):
         mode_maxwins = {"base": W, "ante": W, "bonus": W, "super": W, "reels": W}
         # Buy costs are re-derived from the average feature value once the
         # optimized run exists (docs/PAR_SHEET.md).
-        costs = {"base": 1.0, "ante": 1.25, "bonus": 55.0, "super": 145.0, "reels": 62.0}
+        # v4: Matinee 55x -> 80x (Encore multiplier raised its average value).
+        costs = {"base": 1.0, "ante": 1.25, "bonus": 80.0, "super": 145.0, "reels": 62.0}
 
-        def spin_mode(name, fs_quota):
+        def spin_mode(name, fs_quota, hold_quota):
             return BetMode(
                 name=name,
                 cost=costs[name],
@@ -131,6 +160,7 @@ class GameConfig(Config):
                 distributions=[
                     Distribution(criteria="wincap", quota=0.001, win_criteria=W, conditions=fs_cond(force_wincap=True)),
                     Distribution(criteria="freegame", quota=fs_quota, conditions=fs_cond()),
+                    Distribution(criteria="hold", quota=hold_quota, conditions=hold_board_condition),
                     Distribution(criteria="0", quota=0.4, win_criteria=0.0, conditions=zerowin_condition),
                     Distribution(criteria="basegame", quota=0.5, conditions=basegame_condition),
                 ],
@@ -157,14 +187,13 @@ class GameConfig(Config):
             )
 
         # Silver Reels (hold & win buy, v3): canister values are bet multiples.
-        HOLD_VALUES = {1: 300, 2: 260, 3: 180, 5: 130, 10: 70, 25: 30, 50: 12, 100: 4, 250: 1}
-        HOLD_CAP_VALUES = {250: 1}
-
         def hold_cond(force_wincap=False):
             return {
                 "reel_weights": {self.basegame_type: {"BR0": 1}, self.freegame_type: {"FR0": 1}},
                 "mult_values": {self.basegame_type: {1: 1}, self.freegame_type: FS_MULTS},
                 "pie_gag": {0: 1},
+                "coin_values": HOLD_VALUES,
+                "hold_buy": True,
                 "hold": {
                     "start": {3: 55, 4: 30, 5: 15} if not force_wincap else {5: 1},
                     "values": HOLD_CAP_VALUES if force_wincap else HOLD_VALUES,
@@ -192,8 +221,8 @@ class GameConfig(Config):
             )
 
         self.bet_modes = [
-            spin_mode("base", 0.1),
-            spin_mode("ante", 0.2),
+            spin_mode("base", 0.1, 0.1),
+            spin_mode("ante", 0.2, 0.1),
             buy_mode("bonus", sticky=False),
             buy_mode("super", sticky=True),
             hold_mode("reels"),

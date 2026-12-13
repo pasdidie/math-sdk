@@ -1,4 +1,14 @@
-"""SLAPSTICK-specific book events (v2)."""
+"""SLAPSTICK-specific book events (v2-v4).
+
+v4 additions (no new event types):
+- reveal boards (base / Double Chance / free spins trigger boards) may show
+  film canisters {"name": "C", "prize": <bet multiple>}; they pay nothing on lines.
+- 4+ canisters on a base board: holdStart/holdRespin/holdEnd follow the base
+  reveal's win events in the same book (the board's canisters are the held ones).
+- Matinee free spins: the SDK event updateGlobalMult {"globalMult": N} follows a
+  reveal with Wilds (+1 per visible Wild, N = new Encore multiplier, starts at 1
+  each feature); winInfo meta.globalMult carries it, meta.multiplier = line x global.
+"""
 
 PIE_GAG = "pieGag"
 STICKY_WILDS = "stickyWilds"
@@ -49,8 +59,8 @@ def _coins(gamestate, coins: list) -> list:
 
 
 def hold_start_event(gamestate, coins: list, respins: int) -> None:
-    """Silver Reels (hold & win buy mode): the film canisters that open the
-    feature lock on the 3x3 screen. value = multiple of the bet; the x2 canister
+    """Silver Reels (buy, or natural trigger from 4+ canisters on a base
+    board): the film canisters that open the feature lock on the 3x3 screen. value = multiple of the bet; the x2 canister
     (kind "double") also pays its value and doubles the total at the end."""
     gamestate.book.add_event(
         {"index": len(gamestate.book.events), "type": HOLD_START, "coins": _coins(gamestate, coins), "respins": respins}
@@ -72,7 +82,8 @@ def hold_respin_event(gamestate, new_coins: list, respins_left: int) -> None:
 
 def hold_end_event(gamestate, coin_total: float, full_house: float, doubled: bool, total: float) -> None:
     """Collect: canister sum, full house bonus, x2, total (all x100 like the
-    SDK amounts, capped at the wincap)."""
+    SDK amounts). amount is capped so the round total never exceeds the wincap
+    (a natural trigger may already hold line wins)."""
     cap = gamestate.config.wincap
     gamestate.book.add_event(
         {
