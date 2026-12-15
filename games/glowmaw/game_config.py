@@ -80,7 +80,9 @@ class GameConfig(Config):
         base_mults = {2: 440, 3: 250, 4: 150, 5: 120, 6: 60, 8: 50, 10: 40, 12: 18, 15: 14, 20: 10, 25: 6, 50: 3, 100: 1.5, 250: 0.4, 500: 0.15}
         free_mults = {2: 640, 3: 300, 4: 200, 5: 150, 6: 80, 8: 60, 10: 45, 12: 20, 15: 15, 20: 12, 25: 8, 50: 4, 100: 2, 250: 0.6, 500: 0.25}
         wcap_mults = {25: 10, 50: 10, 100: 10, 250: 5, 500: 3}
-        self.lure_start = {"base": 0, "ante": 0, "bonus": 0, "super": 25}
+        self.lure_start = {"base": 0, "ante": 0, "bonus": 0, "super": 25, "feast": 100}
+        # ABYSS FEAST (very volatile buy): a short fixed round, the Lure already at x100
+        self.fs_fixed = {"feast": 8}
 
         b, f = self.basegame_type, self.freegame_type
         maxwin = self.wincap
@@ -142,7 +144,7 @@ class GameConfig(Config):
                 ],
             )
 
-        def buy(name, cost):
+        def buy(name, cost, wincap_quota=0.002):
             return BetMode(
                 name=name,
                 cost=cost,
@@ -154,7 +156,7 @@ class GameConfig(Config):
                 distributions=[
                     Distribution(
                         criteria="wincap",
-                        quota=0.002,
+                        quota=wincap_quota,
                         win_criteria=maxwin,
                         conditions={
                             "reel_weights": {b: {"BR0": 1}, f: {"FR0": 1, "WCAP": 4}},
@@ -166,7 +168,7 @@ class GameConfig(Config):
                     ),
                     Distribution(
                         criteria="freegame",
-                        quota=0.998,
+                        quota=1 - wincap_quota,
                         conditions={
                             "reel_weights": {b: {"BR0": 1}, f: {"FR0": 1}},
                             "mult_values": {b: base_mults, f: free_mults},
@@ -178,10 +180,11 @@ class GameConfig(Config):
                 ],
             )
 
-        self.mode_costs = {"base": 1.0, "ante": 1.25, "bonus": 100.0, "super": 200.0}
+        self.mode_costs = {"base": 1.0, "ante": 1.25, "bonus": 100.0, "super": 200.0, "feast": 500.0}
         self.bet_modes = [
             base_like("base", self.mode_costs["base"], "BR0", 0.1),
             base_like("ante", self.mode_costs["ante"], "BR1", 0.15),
             buy("bonus", self.mode_costs["bonus"]),
             buy("super", self.mode_costs["super"]),
+            buy("feast", self.mode_costs["feast"], 0.004),
         ]

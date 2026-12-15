@@ -75,5 +75,7 @@ class OptimizationSetup:
             "ante": base_like("ante", 0.003, 0.44, 167, 3.45),
             "bonus": buy("bonus", 0.004, 80.0, 140.0),
             "super": buy("super", 0.0035, 160.0, 260.0),
+            # very volatile: most rounds well under the price; max win ~1 in 13,000 buys (etl10k limit 0.8)
+            "feast": buy("feast", 0.0015, 60.0, 300.0),
         }
         verify_optimization_input(self.game_config, self.game_config.opt_params)

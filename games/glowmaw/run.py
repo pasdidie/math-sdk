@@ -22,7 +22,7 @@ if __name__ == "__main__":
     # already weigh ~230 MB per mode, so buy modes run fewer sims than base modes.
     N = int(float(sys.argv[1])) if len(sys.argv) > 1 else int(5e5)
     NB = int(float(sys.argv[2])) if len(sys.argv) > 2 else int(1e5)
-    num_sim_args = {"base": N, "ante": N, "bonus": NB, "super": NB}
+    num_sim_args = {"base": N, "ante": N, "bonus": NB, "super": NB, "feast": NB}
     if len(sys.argv) > 3:  # optional: only re-run some modes, e.g. "super"
         num_sim_args = {m: num_sim_args[m] for m in sys.argv[3].split(",")}
 
