@@ -1,4 +1,5 @@
 import random
+from itertools import combinations
 
 from game_executables import GameExecutables
 from game_events import (
@@ -7,11 +8,14 @@ from game_events import (
     hold_start_event,
     hold_respin_event,
     hold_end_event,
+    double_feature_event,
+    projectionist_event,
     canister_collect_event,
     premiere_upgrade_event,
 )
 from src.events.events import set_win_event, set_total_event, reveal_event, update_global_mult_event
 from src.calculations.statistics import get_random_outcome
+from hold_feature import play_hold, kind_of_value
 
 
 class GameStateOverride(GameExecutables):
@@ -107,7 +111,13 @@ class GameStateOverride(GameExecutables):
     def board_coins(self) -> list:
         """Canisters on the current board, in reel then row order."""
         return [
-            {"reel": p["reel"], "row": p["row"], "value": self.board[p["reel"]][p["row"]].get_attribute("prize"), "kind": "coin"}
+            {
+                "reel": p["reel"],
+                "row": p["row"],
+                "value": self.board[p["reel"]][p["row"]].get_attribute("prize"),
+                # v6: a canister showing a fixed prize value is a MINI / MAJOR
+                "kind": kind_of_value(self.board[p["reel"]][p["row"]].get_attribute("prize"), self.config.hold_prizes),
+            }
             for p in sorted(self.special_syms_on_board["prize"], key=lambda p: (p["reel"], p["row"]))
         ]
 
@@ -136,21 +146,45 @@ class GameStateOverride(GameExecutables):
         symbol.assign_attribute({"multiplier": multiplier_value})
 
     # ---- Pie gag (base game random feature) ---------------------------------
-    def apply_pie_gag(self) -> None:
-        """Turn 0-3 random non-scatter cells into Wilds (multiplier 1)."""
-        n_cells = get_random_outcome(self.get_current_distribution_conditions()["pie_gag"])
-        if n_cells == 0:
-            return
+    def pie_options(self, n_cells: int) -> list:
+        """Every set of n_cells non-special cells such that, once they are
+        Wilds, each of them sits on at least one winning line (v6: a pie is
+        never wasted and the gag always pays)."""
+        names = [[self.board[r][w].name for w in range(self.config.num_rows[r])] for r in range(self.config.num_reels)]
         candidates = [
-            {"reel": reel, "row": row}
-            for reel in range(self.config.num_reels)
-            for row in range(self.config.num_rows[reel])
-            if self.board[reel][row].name not in ("S", "W", "C")
+            (r, w)
+            for r in range(self.config.num_reels)
+            for w in range(self.config.num_rows[r])
+            if names[r][w] not in ("S", "W", "C")
         ]
-        if not candidates:
+        lines = list(self.config.paylines.values())
+        options = []
+        for cells in combinations(candidates, n_cells):
+            pied = set(cells)
+            covered = set()
+            for line in lines:
+                syms = ["W" if (r, w) in pied else names[r][w] for r, w in enumerate(line)]
+                base = {x for x in syms if x != "W"}
+                if len(base) <= 1 and not base & {"S", "C"}:
+                    covered.update((r, w) for r, w in enumerate(line))
+            if pied <= covered:
+                options.append(cells)
+        return options
+
+    def apply_pie_gag(self) -> None:
+        """Turn 1-3 non-special cells into Wilds (multiplier 1). v6: only
+        thrown where every pie lands in a winning line (fewer pies are tried
+        when the drawn count has no such placement, none if nothing works)."""
+        n_cells = get_random_outcome(self.get_current_distribution_conditions()["pie_gag"])
+        options = []
+        while n_cells > 0:
+            options = self.pie_options(n_cells)
+            if options:
+                break
+            n_cells -= 1
+        if not options:
             return
-        positions = random.sample(candidates, min(n_cells, len(candidates)))
-        positions.sort(key=lambda p: (p["reel"], p["row"]))
+        positions = [{"reel": r, "row": w} for r, w in sorted(random.choice(options))]
         for p in positions:
             self.board[p["reel"]][p["row"]] = self.create_symbol("W")
         self.get_special_symbols_on_board()
@@ -215,57 +249,35 @@ class GameStateOverride(GameExecutables):
 
     def run_hold(self, start_coins: list = None) -> None:
         """Film canisters lock on the 3x3 screen; 3 respins, back to 3 each
-        time one lands. Each canister pays its value x bet; a rare x2 canister
-        doubles the total; filling all 9 cells adds the full house bonus.
+        time one lands. Each canister pays its value x bet; filling all 9
+        cells adds the full house bonus. v6 (rules in hold_feature.py): MINI /
+        MAJOR fixed prizes, the Double Feature doubles the values of its row
+        when it lands, the Projectionist collects every value on the screen.
         start_coins: the canisters of a natural base trigger (v4); None for
         the buy (random 3-5 starting canisters)."""
         cfg = self.get_current_distribution_conditions()["hold"]
         cap_left = self.config.wincap - self.win_manager.running_bet_win
         self.gametype = self.config.freegame_type
         self.win_manager.reset_spin_win()
-        cells = [(r, w) for r in range(self.config.num_reels) for w in range(self.config.num_rows[r])]
-        taken = {}
+        res = play_hold(cfg, self.config.num_reels, self.config.num_rows[0], start_coins)
+        hold_start_event(self, res["start"], self.HOLD_RESPINS)
+        for step in res["respins"]:
+            hold_respin_event(self, step["landed"], step["respins_left"])
+            for action in step["actions"]:
+                if action["type"] == "doubleFeature":
+                    double_feature_event(self, action)
+                else:
+                    projectionist_event(self, action)
 
-        def new_coin(cell):
-            if random.random() < cfg["double_p"] and not any(c["kind"] == "double" for c in taken.values()):
-                return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "double"}
-            return {"reel": cell[0], "row": cell[1], "value": get_random_outcome(cfg["values"]), "kind": "coin"}
-
-        start = []
-        if start_coins is not None:
-            for c in start_coins:
-                taken[(c["reel"], c["row"])] = c
-                start.append(c)
-        else:
-            start_n = get_random_outcome(cfg["start"])
-            for cell in random.sample(cells, start_n):
-                c = new_coin(cell)
-                taken[cell] = c
-                start.append(c)
-        start.sort(key=lambda c: (c["reel"], c["row"]))
-        respins = self.HOLD_RESPINS
-        hold_start_event(self, start, respins)
-
-        while respins > 0 and len(taken) < len(cells):
-            landed = []
-            for cell in cells:
-                if cell not in taken and random.random() < cfg["land_p"]:
-                    c = new_coin(cell)
-                    taken[cell] = c
-                    landed.append(c)
-            respins = self.HOLD_RESPINS if landed else respins - 1
-            if len(taken) == len(cells):
-                respins = 0
-            hold_respin_event(self, landed, respins)
-
-        coin_total = float(sum(c["value"] for c in taken.values()))
-        full_house = float(cfg["full_house"]) if len(taken) == len(cells) else 0.0
-        doubled = any(c["kind"] == "double" for c in taken.values())
-        total = min((coin_total + full_house) * (2 if doubled else 1), cap_left)
-        self.record({"kind": len(taken), "symbol": "hold", "gametype": self.gametype})
-        if full_house:
+        total = min(res["total"], cap_left)
+        kinds = [c["kind"] for c in res["coins"]]
+        self.record({"kind": len(kinds), "symbol": "hold", "gametype": self.gametype})
+        for kind in ("mini", "major", "doubleFeature", "projectionist"):
+            if kind in kinds:
+                self.record({"kind": kinds.count(kind), "symbol": kind, "gametype": self.gametype})
+        if res["full_house"]:
             self.record({"kind": 9, "symbol": "fullhouse", "gametype": self.gametype})
-        hold_end_event(self, coin_total, full_house, doubled, total)
+        hold_end_event(self, res["coins"], res["coin_total"], res["full_house"], total)
         self.win_manager.update_spinwin(total)
         self.win_manager.update_gametype_wins(self.gametype)
         # setWin before the wincap check: a capped round still gets its win

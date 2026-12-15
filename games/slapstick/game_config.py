@@ -56,6 +56,10 @@ class GameConfig(Config):
         # only). Pays nothing on lines; 4+ on the base board start Silver Reels.
         self.special_symbols = {"wild": ["W"], "scatter": ["S"], "multiplier": ["W"], "prize": ["C"]}
         self.hold_trigger = 4
+        # v6: fixed prizes shown on canisters (bet multiples). A canister whose
+        # value is one of these is a MINI / MAJOR (kind "mini" / "major").
+        self.hold_prizes = {"mini": 15, "major": 100}
+        self.hold_full_house = 250
 
         # 3 scatters (one per reel max, strips are spaced) -> 10 free spins
         # (v5, was 8), retrigger +4 during free spins. A retrigger inside the
@@ -82,21 +86,41 @@ class GameConfig(Config):
 
         # v2 (after the 2nd Stake review): base game pie gag, Double Chance,
         # two buy features (Matinee = classic free spins, Premiere = sticky Wilds).
+        # v6: the pie gag always pays. Pies are only thrown where every
+        # splattered cell ends up in a winning line (game_override.apply_pie_gag),
+        # and never on a losing spin. The weights are the chance to attempt
+        # 1/2/3 pies; win-size rejection then favours pie boards, so the line
+        # criteria use light weights (about half of the line wins end up being
+        # pie wins, 1 spin in ~9 overall).
         BASE_PIE = {0: 880, 1: 70, 2: 35, 3: 15}
-        LOSS_PIE = {0: 940, 1: 50, 2: 10}
+        LINE_PIE = {0: 790, 1: 170, 2: 33, 3: 7}
+        BIG_PIE = {0: 800, 1: 100, 2: 70, 3: 30}
+        NO_PIE = {0: 1}
         # v4: Matinee Wilds carry no multiplier; each Wild that lands adds +1
         # to the Encore multiplier (applied to every win of the feature).
         FS_MULTS = {1: 1}
         STICKY_MULTS = {2: 80, 3: 17, 5: 3}
         # Silver Reels canister values (bet multiples), shared by the base reels,
         # the natural trigger and the buy.
-        HOLD_VALUES = {1: 300, 2: 260, 3: 180, 5: 130, 10: 70, 25: 30, 50: 12, 100: 4, 250: 1}
-        HOLD_CAP_VALUES = {250: 1}
+        # v6: cash values 1/2/3/5/8/10 plus the fixed prizes MINI 15x and
+        # MAJOR 100x (25/50/250 canisters are gone: the top end now comes from
+        # the Double Feature and the Projectionist).
+        MINI, MAJOR = self.hold_prizes["mini"], self.hold_prizes["major"]
+        HOLD_VALUES = {1: 300, 2: 280, 3: 200, 5: 140, 8: 50, 10: 40}
+        NAT_VALUES = {1: 450, 2: 300, 3: 140, 5: 80, 8: 20, 10: 10}
+        # canisters shown on base boards (a natural trigger starts with them)
+        BOARD_VALUES = {**NAT_VALUES, MINI: 20, MAJOR: 1}
+        # what lands during the respins
+        HOLD_KINDS = {"coin": 530, "mini": 100, "major": 10, "doubleFeature": 220, "projectionist": 140}
+        HOLD_START_KINDS = {"coin": 900, "mini": 90, "major": 10}
+        # natural rounds are shorter (4+ canisters already held, fewer landings):
+        # a landing is a special canister a bit more often than in the buy
+        NAT_KINDS = {"coin": 480, "mini": 100, "major": 10, "doubleFeature": 250, "projectionist": 160}
         # v5: canister collect (a projector scatter lands with 1-3 canisters):
         # collect boards draw their canister values from lighter tables (no 1x
         # canister, so a collect always pays at least 2x).
         COLLECT_SMALL_VALUES = {2: 260, 3: 180, 5: 60}
-        COLLECT_VALUES = {2: 260, 3: 180, 5: 130, 10: 50, 25: 15, 50: 4, 100: 1}
+        COLLECT_VALUES = {2: 260, 3: 180, 5: 130, 8: 60, 10: 50, MINI: 30, MAJOR: 2}
 
         def fs_cond(sticky=False, force_wincap=False, encore=None):
             encore = (not sticky) if encore is None else encore
@@ -113,7 +137,7 @@ class GameConfig(Config):
                         ({3: 20, 5: 80} if force_wincap else STICKY_MULTS) if sticky else FS_MULTS
                     ),
                 },
-                "coin_values": HOLD_VALUES,
+                "coin_values": BOARD_VALUES,
                 "sticky_wilds": sticky,
                 "encore": encore,
                 "force_wincap": force_wincap,
@@ -128,21 +152,21 @@ class GameConfig(Config):
 
         basegame_condition = {
             "reel_weights": {self.basegame_type: {"BR0": 1}},
-            "pie_gag": BASE_PIE,
+            "pie_gag": LINE_PIE,
             "mult_values": {self.basegame_type: {1: 1}},
-            "coin_values": HOLD_VALUES,
+            "coin_values": BOARD_VALUES,
             "force_wincap": False,
             "force_freegame": False,
         }
         # v5: line wins are split by size so the optimizer can set how often
         # the base pays exactly 1x / 2x / 3x (win_criteria) and 4x+ ("basegame",
         # min_win), instead of collapsing onto exact-bet wins.
-        big_line_condition = dict(basegame_condition, min_win=4.0)
+        big_line_condition = dict(basegame_condition, min_win=4.0, pie_gag=BIG_PIE)
         zerowin_condition = {
             "reel_weights": {self.basegame_type: {"BR0": 1}},
-            "pie_gag": LOSS_PIE,
+            "pie_gag": NO_PIE,
             "mult_values": {self.basegame_type: {1: 1}, self.freegame_type: FS_MULTS},
-            "coin_values": HOLD_VALUES,
+            "coin_values": BOARD_VALUES,
             "force_wincap": False,
             "force_freegame": False,
         }
@@ -153,8 +177,14 @@ class GameConfig(Config):
             "reel_weights": {self.basegame_type: {"BR0": 1}},
             "pie_gag": BASE_PIE,
             "mult_values": {self.basegame_type: {1: 1}},
-            "coin_values": HOLD_VALUES,
-            "hold": {"values": HOLD_VALUES, "land_p": 0.06, "double_p": 0.025, "full_house": 250},
+            "coin_values": BOARD_VALUES,
+            "hold": {
+                "values": NAT_VALUES,
+                "prizes": self.hold_prizes,
+                "kinds": NAT_KINDS,
+                "land_p": 0.055,
+                "full_house": self.hold_full_house,
+            },
             "force_hold": True,
             "force_wincap": False,
             "force_freegame": False,
@@ -203,10 +233,10 @@ class GameConfig(Config):
                     Distribution(criteria="collect", quota=collect_quota, conditions=collect_condition),
                     Distribution(criteria="collectbig", quota=0.04, conditions=collect_big_condition),
                     Distribution(criteria="0", quota=0.3, win_criteria=0.0, conditions=zerowin_condition),
-                    Distribution(criteria="line1", quota=0.05, win_criteria=1.0, conditions=basegame_condition),
-                    Distribution(criteria="line2", quota=0.05, win_criteria=2.0, conditions=basegame_condition),
+                    Distribution(criteria="line1", quota=0.1, win_criteria=1.0, conditions=basegame_condition),
+                    Distribution(criteria="line2", quota=0.1, win_criteria=2.0, conditions=basegame_condition),
                     Distribution(criteria="line3", quota=0.05, win_criteria=3.0, conditions=basegame_condition),
-                    Distribution(criteria="basegame", quota=0.25, conditions=big_line_condition),
+                    Distribution(criteria="basegame", quota=0.15, conditions=big_line_condition),
                 ],
             )
 
@@ -236,14 +266,20 @@ class GameConfig(Config):
                 "reel_weights": {self.basegame_type: {"BR0": 1}, self.freegame_type: {"FR0": 1}},
                 "mult_values": {self.basegame_type: {1: 1}, self.freegame_type: FS_MULTS},
                 "pie_gag": {0: 1},
-                "coin_values": HOLD_VALUES,
+                "coin_values": BOARD_VALUES,
                 "hold_buy": True,
+                # max win route: MAJORs, Double Features and several
+                # Projectionists (each collects the earlier ones too)
                 "hold": {
                     "start": {3: 55, 4: 30, 5: 15} if not force_wincap else {5: 1},
-                    "values": HOLD_CAP_VALUES if force_wincap else HOLD_VALUES,
-                    "land_p": 0.85 if force_wincap else 0.11,
-                    "double_p": 0.3 if force_wincap else 0.025,
-                    "full_house": 250,
+                    "start_kinds": {"major": 1} if force_wincap else HOLD_START_KINDS,
+                    "values": HOLD_VALUES,
+                    "prizes": self.hold_prizes,
+                    "kinds": (
+                        {"major": 45, "doubleFeature": 20, "projectionist": 35} if force_wincap else HOLD_KINDS
+                    ),
+                    "land_p": 0.85 if force_wincap else 0.1025,
+                    "full_house": self.hold_full_house,
                 },
                 "force_wincap": force_wincap,
                 "force_freegame": False,

@@ -26,10 +26,13 @@ class OptimizationSetup:
         # fence takes the remaining RTP (its average must stay above 8x: the
         # optimizer needs a fence average above twice its smallest win).
         spin_split = {
-            "base": {"freegame": (210, 61.0), "hold": (130, 18.6), "collect": (30, 2.8), "collectbig": (300, 12.0),
-                     "line1": (25, 1.0), "line2": (20, 2.0), "line3": (30, 3.0), "basegame": 52},
-            "ante": {"freegame": (105, 61.0), "hold": (130, 18.6), "collect": (30, 2.8), "collectbig": (300, 12.0),
-                     "line1": (30, 1.0), "line2": (22, 2.0), "line3": (45, 3.0), "basegame": 52},
+            # v6: base hit rate 19 % -> 27 %. RTP moves from the top of the line
+            # wins (4x+ fence 1/52 -> 1/160) into 1x / 2x hits, about half of
+            # which are pie gag wins (the gag always pays).
+            "base": {"freegame": (210, 61.0), "hold": (130, 21.0), "collect": (30, 2.8), "collectbig": (300, 12.0),
+                     "line1": (8.7, 1.0), "line2": (12.5, 2.0), "line3": (50, 3.0), "basegame": 190},
+            "ante": {"freegame": (105, 61.0), "hold": (130, 21.0), "collect": (30, 2.8), "collectbig": (300, 12.0),
+                     "line1": (9, 1.0), "line2": (15.5, 2.0), "line3": (65, 3.0), "basegame": 190},
         }
         searches = {
             "freegame": {"symbol": "scatter"},

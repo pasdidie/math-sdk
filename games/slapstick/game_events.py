@@ -1,4 +1,4 @@
-"""SLAPSTICK-specific book events (v2-v5).
+"""SLAPSTICK-specific book events (v2-v6).
 
 v4 additions (no new event types):
 - reveal boards (base / Double Chance / free spins trigger boards) may show
@@ -49,6 +49,8 @@ def sticky_wilds_event(gamestate, new_wilds: list) -> None:
 HOLD_START = "holdStart"
 HOLD_RESPIN = "holdRespin"
 HOLD_END = "holdEnd"
+DOUBLE_FEATURE = "doubleFeature"
+PROJECTIONIST = "projectionist"
 
 
 def _coins(gamestate, coins: list) -> list:
@@ -60,8 +62,9 @@ def _coins(gamestate, coins: list) -> list:
 
 def hold_start_event(gamestate, coins: list, respins: int) -> None:
     """Silver Reels (buy, or natural trigger from 4+ canisters on a base
-    board): the film canisters that open the feature lock on the 3x3 screen. value = multiple of the bet; the x2 canister
-    (kind "double") also pays its value and doubles the total at the end."""
+    board): the film canisters that open the feature lock on the 3x3 screen.
+    value = multiple of the bet; kind "coin", or "mini" / "major" (fixed
+    prizes, value = config.hold_prizes)."""
     gamestate.book.add_event(
         {"index": len(gamestate.book.events), "type": HOLD_START, "coins": _coins(gamestate, coins), "respins": respins}
     )
@@ -69,7 +72,9 @@ def hold_start_event(gamestate, coins: list, respins: int) -> None:
 
 def hold_respin_event(gamestate, new_coins: list, respins_left: int) -> None:
     """One respin: the canisters that just landed (may be empty) and the
-    respins left after it (back to 3 when something landed)."""
+    respins left after it (back to 3 when something landed). v6 kinds: "coin",
+    "mini", "major", "doubleFeature" (own cash value; a doubleFeature event
+    follows) and "projectionist" (value 0 here; a projectionist event follows)."""
     gamestate.book.add_event(
         {
             "index": len(gamestate.book.events),
@@ -80,18 +85,61 @@ def hold_respin_event(gamestate, new_coins: list, respins_left: int) -> None:
     )
 
 
-def hold_end_event(gamestate, coin_total: float, full_house: float, doubled: bool, total: float) -> None:
-    """Collect: canister sum, full house bonus, x2, total (all x100 like the
-    SDK amounts). amount is capped so the round total never exceeds the wincap
-    (a natural trigger may already hold line wins)."""
+def double_feature_event(gamestate, action: dict) -> None:
+    """v6, right after the holdRespin in which a Double Feature (kind
+    "doubleFeature") landed: every other value already in its row is doubled
+    (targets, reel order; from -> to are bet multiples). The Double Feature
+    keeps its own cash value. Always at least one target."""
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": DOUBLE_FEATURE,
+            "reel": action["reel"],
+            "row": _client_row(gamestate, action["row"]),
+            "targets": [
+                {"reel": t["reel"], "row": _client_row(gamestate, t["row"]), "from": t["from"], "to": t["to"]}
+                for t in action["targets"]
+            ],
+        }
+    )
+
+
+def projectionist_event(gamestate, action: dict) -> None:
+    """v6, after the holdRespin in which a Projectionist (kind
+    "projectionist", value 0 when it lands) landed, and after that respin's
+    doubleFeature events: it collects the sum of every value on the screen
+    (collected, reel then row order; they keep their values) into itself
+    (value = that sum, bet multiples)."""
+    gamestate.book.add_event(
+        {
+            "index": len(gamestate.book.events),
+            "type": PROJECTIONIST,
+            "reel": action["reel"],
+            "row": _client_row(gamestate, action["row"]),
+            "collected": [
+                {"reel": t["reel"], "row": _client_row(gamestate, t["row"]), "value": t["value"]}
+                for t in action["collected"]
+            ],
+            "value": action["value"],
+        }
+    )
+
+
+def hold_end_event(gamestate, coins: list, coin_total: float, full_house: float, total: float) -> None:
+    """Collect: final canisters (values after every Double Feature /
+    Projectionist), canister sum, full house bonus, total (amounts x100 like
+    the SDK amounts). amount is capped so the round total never exceeds the
+    wincap (a natural trigger may already hold line wins). doubled is kept for
+    the v3-v5 clients and is always false since v6 (no end-of-round x2)."""
     cap = gamestate.config.wincap
     gamestate.book.add_event(
         {
             "index": len(gamestate.book.events),
             "type": HOLD_END,
+            "coins": _coins(gamestate, coins),
             "coinTotal": int(round(min(coin_total, cap) * 100)),
             "fullHouse": int(round(full_house * 100)),
-            "doubled": doubled,
+            "doubled": False,
             "amount": int(round(min(total, cap) * 100)),
         }
     )
@@ -113,7 +161,8 @@ def canister_collect_event(gamestate, scatters: list, coins: list, amount: float
             "type": CANISTER_COLLECT,
             "scatters": [{"reel": p["reel"], "row": _client_row(gamestate, p["row"])} for p in scatters],
             "coins": [
-                {"reel": c["reel"], "row": _client_row(gamestate, c["row"]), "value": c["value"]} for c in coins
+                {"reel": c["reel"], "row": _client_row(gamestate, c["row"]), "value": c["value"], "kind": c["kind"]}
+                for c in coins
             ],
             "amount": int(round(amount * 100)),
         }

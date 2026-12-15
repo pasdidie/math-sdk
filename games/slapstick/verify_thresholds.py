@@ -30,6 +30,9 @@ BASE_HIT_RATE_MIN = 1 / 20
 SIM_COUNT_MIN = 100_000
 SIM_COUNT_MAX = 1_000_000
 
+# math v6 design target (internal, stricter than the 1/20 approval floor)
+BASE_HIT_RATE_TARGET = (0.26, 0.30)
+
 WINCAP_MULTIPLIER = 5000.0  # config.wincap (math v2+), checked against game_config.py below
 
 
@@ -115,6 +118,17 @@ def main() -> int:
             violations.append(
                 f"[base] hit rate {base_hit_rate:.4f} below the {BASE_HIT_RATE_MIN} (1/20) floor"
             )
+
+        if not BASE_HIT_RATE_TARGET[0] <= base_hit_rate <= BASE_HIT_RATE_TARGET[1]:
+            violations.append(
+                f"[base] hit rate {base_hit_rate:.4f} outside the v6 target {BASE_HIT_RATE_TARGET}"
+            )
+
+    for mode, stats in stats_by_mode.items():
+        # no win under the bet (v5+): every paying row pays at least 1x
+        sub_bet = sum(w for w, payout in load_lookup_table(mode) if 0 < payout < 100)
+        if sub_bet:
+            violations.append(f"[{mode}] sub-bet wins present (weight {sub_bet})")
 
     # CLAUDE.md section 2 reads as a global rule across all modes, not just
     # base vs. one bonus mode -- check every pair now that there are 4.
