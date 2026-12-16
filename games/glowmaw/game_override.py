@@ -8,14 +8,26 @@ class GameStateOverride(GameExecutables):
         super().reset_book()
         self.tumble_win = 0
         self.lure = 0
+        self.catch_lure = None
 
     def reset_fs_spin(self):
         super().reset_fs_spin()
-        self.lure = self.config.lure_start.get(getattr(self, "betmode", "base"), 0)
+        if self.catch_lure is not None:
+            self.lure = self.catch_lure
+        else:
+            self.lure = self.config.lure_start.get(getattr(self, "betmode", "base"), 0)
 
     def update_freespin_amount(self, scatter_key: str = "scatter"):
-        """ABYSS FEAST plays a fixed short round whatever the scatter count (retriggers stay +5)."""
-        fixed = self.config.fs_fixed.get(getattr(self, "betmode", "base"))
+        """ABYSS FEAST: the catch (free spins + Lure start) is drawn here, whatever the scatter count
+        (retriggers stay +5). The first lureCollect event of the feature carries the Lure start."""
+        mode = getattr(self, "betmode", "base")
+        catches = self.config.fs_catch.get(mode)
+        if catches and self.gametype == self.config.basegame_type:
+            i = get_random_outcome({k: c[2] for k, c in enumerate(catches)})
+            self.tot_fs, self.catch_lure = catches[i][0], catches[i][1]
+            fs_trigger_event(self, basegame_trigger=True, freegame_trigger=False)
+            return
+        fixed = self.config.fs_fixed.get(mode)
         if fixed and self.gametype == self.config.basegame_type:
             self.tot_fs = fixed
             fs_trigger_event(self, basegame_trigger=True, freegame_trigger=False)
