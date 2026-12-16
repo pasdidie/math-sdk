@@ -81,8 +81,10 @@ class GameConfig(Config):
         free_mults = {2: 640, 3: 300, 4: 200, 5: 150, 6: 80, 8: 60, 10: 45, 12: 20, 15: 15, 20: 12, 25: 8, 50: 4, 100: 2, 250: 0.6, 500: 0.25}
         wcap_mults = {25: 10, 50: 10, 100: 10, 250: 5, 500: 3}
         self.lure_start = {"base": 0, "ante": 0, "bonus": 0, "super": 25, "feast": 100}
-        # ABYSS FEAST (very volatile buy): a short fixed round, the Lure already at x100
-        self.fs_fixed = {"feast": 8}
+        # ABYSS FEAST (very volatile buy): the round is one of three catches (free spins, Lure start, weight),
+        # drawn when the feature starts; the client stages it as a pick (the shell the player opens reveals it)
+        self.fs_fixed = {}
+        self.fs_catch = {"feast": [(12, 50, 40), (8, 100, 40), (4, 250, 20)]}
 
         b, f = self.basegame_type, self.freegame_type
         maxwin = self.wincap
